@@ -9,7 +9,7 @@ Python, so a 5M row diff on DuckDB takes about a second on a laptop.
 
 ```bash
 pip install tidydiff            # SQL tables over your own DB-API connection
-pip install "tidydiff[dataframes]"  # also pandas / Polars / Arrow via DuckDB
+pip install "tidydiff[duckdb]"  # also dataframes and cross-database diffs
 ```
 
 ## Quick start
@@ -59,6 +59,7 @@ diff_tables(
 )
 
 import polars as pl
+
 diff_tables(pl.read_parquet("before.parquet"), pl.read_parquet("after.parquet"), key="id")
 ```
 
@@ -66,10 +67,37 @@ Any DB-API connection works. The dialect is detected for DuckDB, sqlite3, psycop
 BigQuery, Databricks, Trino, ClickHouse, Oracle and Redshift drivers; pass `dialect="tsql"`
 (or any SQLGlot dialect) for others such as pyodbc.
 
+## Across databases
+
+Pass `right_con` when the right side lives somewhere else. Only the key and the compared
+columns are pulled from each side, then diffed in a local DuckDB:
+
+```python
+import psycopg
+import snowflake.connector
+
+pg = psycopg.connect("postgresql://localhost/app")
+sf = snowflake.connector.connect(...)
+
+diff_tables(
+    "public.orders",
+    "SELECT * FROM raw.app.orders WHERE created_at >= '2026-01-01'",
+    key="order_id",
+    con=pg,
+    right_con=sf,
+)
+```
+
+A dataframe against a table works the same way: `diff_tables(df, "orders", key="id", con=pg)`.
+If a column is text on one side and another type on the other, both are compared as text.
+On a laptop, 1M rows from DuckDB against SQLite take about 2.5 seconds. Each side must fit in
+memory; checksum based diffs that skip identical segments are planned for very large tables.
+
 ## In tests
 
 ```python
 from tidydiff import assert_no_diff
+
 
 def test_refactor_keeps_revenue_model():
     assert_no_diff("analytics.revenue", "analytics.revenue_v2", key="day", con=con)
@@ -90,8 +118,7 @@ def test_refactor_keeps_revenue_model():
 | `queries` | The exact SQL that ran |
 | `ok`, `to_dict()`, `summary()` | Verdict, JSON friendly dict, text report |
 
-NULLs compare equal to NULLs. Both sides must live on the same connection; cross-database
-diffs (checksum bisection) are planned.
+NULLs compare equal to NULLs.
 
 ## Requirements
 

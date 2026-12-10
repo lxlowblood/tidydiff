@@ -25,9 +25,14 @@ def test_polars_against_arrow() -> None:
     assert result.column_mismatches == {"name": 0, "country": 1, "balance": 1}
 
 
-def test_frames_need_duckdb_connection() -> None:
-    with pytest.raises(TypeError):
-        diff_tables(pd.DataFrame({"a": [1]}), "t", key="a", con=sqlite3.connect(":memory:"))
+def test_frame_against_table_in_other_database() -> None:
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE customers (customer_id INTEGER, name TEXT)")
+    con.executemany("INSERT INTO customers VALUES (?, ?)", [(1, "Alice"), (2, "Bob")])
+    frame = pd.DataFrame({"customer_id": [1, 2], "name": ["Alice", "Robert"]})
+    result = diff_tables(frame, "customers", key="customer_id", con=con)
+    assert result.changed == 1
+    assert "local duckdb" in result.dialect
 
 
 def test_sql_sources_need_connection() -> None:

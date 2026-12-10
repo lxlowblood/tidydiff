@@ -35,6 +35,10 @@ def count_rows(relation: exp.Expr) -> exp.Select:
     return exp.select(exp.Count(this=exp.Star())).from_(relation.copy())
 
 
+def select_columns(relation: exp.Expr, names: Sequence[str]) -> exp.Select:
+    return exp.select(*(_col(n) for n in names)).from_(_aliased(relation, "t"))
+
+
 def probe_columns(relation: exp.Expr) -> exp.Select:
     return exp.select(exp.Star()).from_(_aliased(relation, "t")).where(exp.false())
 

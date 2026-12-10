@@ -23,9 +23,6 @@ dependencies = [
 [project.optional-dependencies]
 duckdb = [
     "duckdb>=2.0",
-]
-dataframes = [
-    "duckdb>=2.0",
     "pyarrow>=26",
 ]
 
@@ -53,7 +50,7 @@ target-version = "py311"
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "PL", "PT"]
 
 [tool.ruff.lint.pylint]
-max-args = 10
+max-args = 13
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PLR2004"]

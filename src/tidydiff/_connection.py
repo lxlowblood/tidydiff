@@ -45,6 +45,18 @@ class Connection:
         cursor = self._execute(sql)
         return [tuple(row) for row in cursor.fetchall()]
 
+    def fetch_columns(self, sql: str, batch_size: int) -> dict[str, list[Any]]:
+        """Run ``sql`` and return its result column by column."""
+        cursor = self._execute(sql)
+        description: Sequence[Sequence[Any]] = cursor.description or ()
+        names = [str(col[0]) for col in description]
+        columns: list[list[Any]] = [[] for _ in names]
+        while rows := cursor.fetchmany(batch_size):
+            for row in rows:
+                for i, value in enumerate(row):
+                    columns[i].append(value)
+        return dict(zip(names, columns, strict=True))
+
     def column_names(self, sql: str) -> list[str]:
         cursor = self._execute(sql)
         description: Sequence[Sequence[Any]] = cursor.description or ()

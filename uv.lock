@@ -494,12 +494,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-dataframes = [
-    { name = "duckdb" },
-    { name = "pyarrow" },
-]
 duckdb = [
     { name = "duckdb" },
+    { name = "pyarrow" },
 ]
 
 [package.dev-dependencies]
@@ -513,12 +510,11 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "duckdb", marker = "extra == 'dataframes'", specifier = ">=2.0" },
     { name = "duckdb", marker = "extra == 'duckdb'", specifier = ">=2.0" },
-    { name = "pyarrow", marker = "extra == 'dataframes'", specifier = ">=26" },
+    { name = "pyarrow", marker = "extra == 'duckdb'", specifier = ">=26" },
     { name = "sqlglot", specifier = ">=30.40" },
 ]
-provides-extras = ["duckdb", "dataframes"]
+provides-extras = ["duckdb"]
 
 [package.metadata.requires-dev]
 dev = [
