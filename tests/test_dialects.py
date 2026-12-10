@@ -44,3 +44,35 @@ def test_unknown_driver_needs_dialect() -> None:
     with pytest.raises(ValueError, match="dialect="):
         wrap(object(), None)
     assert wrap(object(), "postgres").dialect == "postgres"
+
+
+class _FakeOdbc:
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def getinfo(self, _code: int) -> str:
+        return self._name
+
+
+@pytest.mark.parametrize(
+    ("dbms", "expected"),
+    [("Microsoft SQL Server", "tsql"), ("PostgreSQL", "postgres"), ("Snowflake", "snowflake")],
+)
+def test_pyodbc_dialect_from_dbms_name(
+    monkeypatch: pytest.MonkeyPatch, dbms: str, expected: str
+) -> None:
+    monkeypatch.setattr(_FakeOdbc, "__module__", "pyodbc")
+    assert wrap(_FakeOdbc(dbms), None).dialect == expected
+
+
+def test_sqlalchemy_engine() -> None:
+    sa = pytest.importorskip("sqlalchemy")
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE t (id INTEGER, v TEXT)")
+        conn.exec_driver_sql("INSERT INTO t VALUES (1, 'a'), (2, 'b')")
+    assert wrap(engine, None).dialect == "sqlite"
+    from tidydiff import diff_tables  # noqa: PLC0415
+
+    result = diff_tables("t", "SELECT id, 'a' AS v FROM t", key="id", con=engine)
+    assert result.changed == 1
