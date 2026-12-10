@@ -43,7 +43,25 @@ class Samples:
 
 @dataclass(frozen=True)
 class DiffResult:
-    """Outcome of :func:`tidydiff.diff_tables`."""
+    """Outcome of :func:`tidydiff.diff_tables`.
+
+    Attributes:
+        key: Key columns, spelled as on the left side.
+        columns: Compared non-key columns.
+        left_rows: Row count of the left side.
+        right_rows: Row count of the right side.
+        only_left: Keys found only on the left.
+        only_right: Keys found only on the right.
+        changed: Keys on both sides with at least one differing column.
+        unchanged: Keys on both sides with identical values.
+        column_mismatches: Differing matched rows per column.
+        schema: Columns that exist on one side only.
+        left_keys: Duplicated and NULL keys on the left.
+        right_keys: Duplicated and NULL keys on the right.
+        samples: Example rows per kind of difference.
+        dialect: Dialect used, or ``"a vs b (local duckdb)"`` across databases.
+        queries: Every SQL statement that ran, in order.
+    """
 
     key: tuple[str, ...]
     columns: tuple[str, ...]

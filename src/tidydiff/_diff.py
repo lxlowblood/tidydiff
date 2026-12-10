@@ -151,10 +151,11 @@ def diff_tables(
         left: Table name, SELECT query, SQLGlot expression, or a pandas/Polars/Arrow object.
         right: Same as ``left``.
         key: Column or columns that identify a row on both sides.
-        con: DB-API connection for ``left`` (and ``right`` unless ``right_con`` is given).
-            Optional when both sides are dataframes.
+        con: DB-API connection, SQLAlchemy Engine/Connection or SparkSession holding ``left``
+            (and ``right`` unless ``right_con`` is given). Optional when both sides are
+            dataframes.
         dialect: SQLGlot dialect of ``con``; detected when omitted.
-        right_con: DB-API connection for ``right`` when it lives in another database.
+        right_con: Connection for ``right`` when it lives in another database.
         right_dialect: SQLGlot dialect of ``right_con``; detected when omitted.
         columns: Columns to compare. Defaults to every shared non-key column.
         exclude: Columns to ignore.
