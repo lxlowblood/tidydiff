@@ -32,11 +32,17 @@ def _when_sum(condition: exp.Expr) -> exp.Expr:
 
 
 def count_rows(relation: exp.Expr) -> exp.Select:
-    return exp.select(exp.Count(this=exp.Star())).from_(relation.copy())
+    return exp.select(exp.Count(this=exp.Star())).from_(_aliased(relation, "t"))
 
 
-def select_columns(relation: exp.Expr, names: Sequence[str]) -> exp.Select:
-    return exp.select(*(_col(n) for n in names)).from_(_aliased(relation, "t"))
+def select_columns(
+    relation: exp.Expr, names: Sequence[str], aliases: Sequence[str]
+) -> exp.Subquery:
+    """Keep only ``names`` and rename them to ``aliases``."""
+    projections = [
+        _col(n) if n == a else _alias(_col(n), a) for n, a in zip(names, aliases, strict=True)
+    ]
+    return exp.select(*projections).from_(_aliased(relation, "t")).subquery()
 
 
 def probe_columns(relation: exp.Expr) -> exp.Select:
@@ -59,7 +65,7 @@ def key_quality(relation: exp.Expr, key: Sequence[str]) -> exp.Select:
         .group_by(*(_col(k) for k in key))
         .having(exp.GT(this=exp.Count(this=exp.Star()), expression=_int(1)))
     )
-    duplicates = exp.select(exp.Count(this=exp.Star())).from_(grouped.subquery("d"))
+    duplicates = exp.select(exp.Count(this=exp.Star())).from_(_aliased(grouped.subquery(), "d"))
     any_null = exp.or_(*(exp.Is(this=_col(k), expression=exp.null()) for k in key))
     nulls = exp.select(exp.Count(this=exp.Star())).from_(_aliased(relation, "t")).where(any_null)
     return exp.select(
@@ -74,6 +80,7 @@ class JoinPlan:
     key: tuple[str, ...]
     columns: tuple[str, ...]
     tolerance: Mapping[str, float]
+    full_outer: bool = True
 
     def _side_input(self, relation: exp.Expr, flag: str) -> exp.Subquery:
         names = [*self.key, *self.columns]
@@ -104,33 +111,54 @@ class JoinPlan:
             .else_(_int(1))
         )
 
-    def joined(self) -> exp.Select:
-        """One row per matched or unmatched key, with a mismatch flag per column."""
+    def _absent(self, flag: str, table: str) -> exp.Expr:
+        """True when the row has no match on ``table``; works where joins fill defaults."""
+        return exp.EQ(this=exp.func("COALESCE", _col(flag, table), _int(0)), expression=_int(0))
+
+    def _projections(self) -> list[exp.Expr]:
         side = (
             exp.Case()
-            .when(
-                exp.Is(this=_col(LEFT_FLAG, LEFT), expression=exp.null()),
-                exp.Literal.string(ONLY_RIGHT),
-            )
-            .when(
-                exp.Is(this=_col(RIGHT_FLAG, RIGHT), expression=exp.null()),
-                exp.Literal.string(ONLY_LEFT),
-            )
+            .when(self._absent(LEFT_FLAG, LEFT), exp.Literal.string(ONLY_RIGHT))
+            .when(self._absent(RIGHT_FLAG, RIGHT), exp.Literal.string(ONLY_LEFT))
             .else_(exp.Literal.string(BOTH))
         )
-        on = exp.and_(*(exp.EQ(this=_col(k, LEFT), expression=_col(k, RIGHT)) for k in self.key))
         projections: list[exp.Expr] = [_alias(side, SIDE)]
         for i, k in enumerate(self.key):
-            projections.append(_alias(exp.func("COALESCE", _col(k, LEFT), _col(k, RIGHT)), f"k{i}"))
+            key = (
+                exp.Case().when(self._absent(LEFT_FLAG, LEFT), _col(k, RIGHT)).else_(_col(k, LEFT))
+            )
+            projections.append(_alias(key, f"k{i}"))
         for i, c in enumerate(self.columns):
             projections.append(_alias(_col(c, LEFT), f"l{i}"))
             projections.append(_alias(_col(c, RIGHT), f"r{i}"))
             projections.append(_alias(self._mismatch(c), f"m{i}"))
+        return projections
+
+    def joined(self) -> exp.Query:
+        """One row per matched or unmatched key, with a mismatch flag per column."""
+        on = exp.and_(*(exp.EQ(this=_col(k, LEFT), expression=_col(k, RIGHT)) for k in self.key))
         left = self._side_input(self.left, LEFT_FLAG)
         left.set("alias", exp.TableAlias(this=exp.to_identifier(LEFT, quoted=True)))
         right = self._side_input(self.right, RIGHT_FLAG)
         right.set("alias", exp.TableAlias(this=exp.to_identifier(RIGHT, quoted=True)))
-        return exp.select(*projections).from_(left).join(right, on=on, join_type="FULL OUTER")
+        if self.full_outer:
+            return (
+                exp.select(*self._projections())
+                .from_(left)
+                .join(right, on=on, join_type="FULL OUTER")
+            )
+        matched = (
+            exp.select(*self._projections())
+            .from_(left.copy())
+            .join(right.copy(), on=on.copy(), join_type="LEFT")
+        )
+        right_only = (
+            exp.select(*self._projections())
+            .from_(right)
+            .join(left, on=on, join_type="LEFT")
+            .where(self._absent(LEFT_FLAG, LEFT))
+        )
+        return exp.union(matched, right_only, distinct=False)
 
     def _changed(self) -> exp.Expr:
         if not self.columns:
@@ -154,7 +182,7 @@ class JoinPlan:
         for i in range(len(self.columns)):
             flag = exp.and_(both.copy(), exp.EQ(this=_col(f"m{i}", "j"), expression=_int(1)))
             projections.append(_alias(_when_sum(flag), f"c{i}"))
-        return exp.select(*projections).from_(self.joined().subquery("j"))
+        return exp.select(*projections).from_(_aliased(self.joined().subquery(), "j"))
 
     def sample(self, side: str, limit: int) -> exp.Select:
         condition: exp.Expr = self._is(side)
@@ -162,7 +190,7 @@ class JoinPlan:
             condition = exp.and_(condition, self._changed())
         return (
             exp.select(exp.Star())
-            .from_(self.joined().subquery("j"))
+            .from_(_aliased(self.joined().subquery(), "j"))
             .where(condition)
             .order_by(*(_col(f"k{i}", "j") for i in range(len(self.key))))
             .limit(limit)

@@ -136,3 +136,24 @@ def test_empty_tables(con: Any) -> None:
 def test_bad_arguments(con: Any, kwargs: dict[str, Any], error: type[Exception]) -> None:
     with pytest.raises(error):
         diff_tables("customers_old", "customers_new", con=con, **kwargs)
+
+
+def test_without_full_outer_join(con: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tidydiff._connection import Connection  # noqa: PLC0415
+
+    monkeypatch.setattr(Connection, "full_outer_join", property(lambda _self: False))
+    result = diff_tables("customers_old", "customers_new", key="customer_id", con=con)
+    assert (result.only_left, result.only_right, result.changed, result.unchanged) == (1, 1, 2, 1)
+    assert result.samples.only_right[0]["customer_id"] == 5
+
+
+def test_column_names_match_case_insensitively(con: Any) -> None:
+    result = diff_tables(
+        "customers_old",
+        'SELECT customer_id AS "CUSTOMER_ID", name AS "Name", country, balance FROM customers_new',
+        key="CUSTOMER_ID",
+        con=con,
+    )
+    assert result.key == ("customer_id",)
+    assert result.column_mismatches == {"name": 0, "country": 1, "balance": 1}
+    assert result.schema.ok

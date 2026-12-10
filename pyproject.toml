@@ -40,6 +40,17 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
+    "sqlalchemy>=2.1.10",
+]
+integration = [
+    "clickhouse-connect>=1.14.0",
+    "oracledb>=26.2.0",
+    "psycopg[binary]>=3.3.10",
+    "pymssql>=2.4.7",
+    "pymysql>=1.2.4",
+    "pyspark>=4.3.0",
+    "sqlalchemy>=2.1.10",
+    "trino>=0.340.0",
 ]
 
 [tool.ruff]

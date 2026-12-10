@@ -15,22 +15,9 @@ def require_duckdb() -> Any:
     return importlib.import_module("duckdb").connect()
 
 
-def _to_arrow(conn: Connection, sql: str, batch_size: int) -> Any:
-    if conn.dialect == "duckdb" and hasattr(conn.raw, "sql"):
-        return conn.raw.sql(sql).to_arrow_table()
-    pa: Any = importlib.import_module("pyarrow")
-    arrays: dict[str, Any] = {}
-    for name, values in conn.fetch_columns(sql, batch_size).items():
-        try:
-            arrays[name] = pa.array(values)
-        except (pa.ArrowInvalid, pa.ArrowTypeError):
-            arrays[name] = pa.array([None if v is None else str(v) for v in values])
-    return pa.table(arrays)
-
-
 def copy_into(local: Any, conn: Connection, sql: str, name: str, batch_size: int) -> None:
     """Load the result of ``sql`` on ``conn`` into a DuckDB table called ``name``."""
     view = f"{name}_arrow"
-    local.register(view, _to_arrow(conn, sql, batch_size))
+    local.register(view, conn.to_arrow(sql, batch_size))
     local.execute(f'CREATE TABLE "{name}" AS SELECT * FROM "{view}"')
     local.unregister(view)

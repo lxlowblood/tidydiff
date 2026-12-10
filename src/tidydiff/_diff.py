@@ -33,28 +33,62 @@ class _Side:
         return self.conn.column_names(sql)
 
 
-def _pick_columns(
-    left_cols: Sequence[str],
-    right_cols: Sequence[str],
-    key: Sequence[str],
-    columns: Sequence[str] | None,
-    exclude: Sequence[str],
-) -> tuple[tuple[str, ...], SchemaDiff]:
-    right_set, left_set = set(right_cols), set(left_cols)
-    missing = [k for k in key if k not in left_set or k not in right_set]
-    if missing:
-        raise KeyError(f"Key columns missing on one side: {missing}")
-    skip = set(key) | set(exclude)
-    if columns is not None:
-        unknown = [c for c in columns if c not in left_set or c not in right_set]
-        if unknown:
-            raise KeyError(f"Columns missing on one side: {unknown}")
-        return tuple(c for c in columns if c not in skip), SchemaDiff()
-    schema = SchemaDiff(
-        only_left=tuple(c for c in left_cols if c not in right_set and c not in skip),
-        only_right=tuple(c for c in right_cols if c not in left_set and c not in skip),
-    )
-    return tuple(c for c in left_cols if c in right_set and c not in skip), schema
+def _find(name: str, columns: Sequence[str]) -> str | None:
+    """Exact match first, then a unique case-insensitive one (Oracle and Snowflake upper-case)."""
+    if name in columns:
+        return name
+    matches = [c for c in columns if c.casefold() == name.casefold()]
+    return matches[0] if len(matches) == 1 else None
+
+
+class _Columns:
+    """Column pairing between the sides; names in results use the left side's spelling."""
+
+    def __init__(
+        self,
+        left_cols: Sequence[str],
+        right_cols: Sequence[str],
+        key: Sequence[str],
+        columns: Sequence[str] | None,
+        exclude: Sequence[str],
+    ) -> None:
+        self.left: dict[str, str] = {}
+        self.right: dict[str, str] = {}
+        self.key = tuple(self._pair(k, left_cols, right_cols, "Key column") for k in key)
+        skip = {c.casefold() for c in (*self.key, *exclude)}
+        if columns is not None:
+            chosen = [self._pair(c, left_cols, right_cols, "Column") for c in columns]
+            self.schema = SchemaDiff()
+        else:
+            chosen = [c for c in left_cols if _find(c, right_cols) is not None]
+            for c in chosen:
+                self._pair(c, left_cols, right_cols, "Column")
+            paired_right = set(self.right.values())
+            self.schema = SchemaDiff(
+                only_left=tuple(
+                    c for c in left_cols if c not in self.left and c.casefold() not in skip
+                ),
+                only_right=tuple(
+                    c for c in right_cols if c not in paired_right and c.casefold() not in skip
+                ),
+            )
+        self.compared = tuple(c for c in chosen if c.casefold() not in skip)
+
+    def _pair(
+        self, name: str, left_cols: Sequence[str], right_cols: Sequence[str], what: str
+    ) -> str:
+        lname, rname = _find(name, left_cols), _find(name, right_cols)
+        if lname is None or rname is None:
+            raise KeyError(f"{what} {name!r} is missing on one side")
+        self.left[lname] = lname
+        self.right[lname] = rname
+        return lname
+
+    def resolve(self, name: str) -> str | None:
+        return _find(name, self.compared)
+
+    def names(self) -> list[str]:
+        return [*self.key, *self.compared]
 
 
 def _same_connection(left: _Side, right: _Side) -> bool:
@@ -68,7 +102,7 @@ def _localize(
     local = wrap(require_duckdb(), "duckdb")
     tables = ("__tidydiff_left", "__tidydiff_right")
     for side, table in zip((left, right), tables, strict=True):
-        sql = _sql.select_columns(side.relation, names).sql(dialect=side.conn.dialect)
+        sql = side.relation.unnest().sql(dialect=side.conn.dialect)
         queries.append(sql)
         copy_into(local.raw, side.conn, sql, table, batch_size)
     types = [
@@ -140,18 +174,21 @@ def diff_tables(
     rside = _Side(right, right_con, right_dialect)
 
     queries: list[str] = []
-    chosen, schema = _pick_columns(
-        lside.columns(queries), rside.columns(queries), keys, columns, exclude
-    )
-    unknown_tol = set(tol) - set(chosen)
+    cols = _Columns(lside.columns(queries), rside.columns(queries), keys, columns, exclude)
+    unknown_tol = sorted(n for n in tol if cols.resolve(n) is None)
     if unknown_tol:
-        raise KeyError(f"tolerance names columns that are not compared: {sorted(unknown_tol)}")
+        raise KeyError(f"tolerance names columns that are not compared: {unknown_tol}")
+    tol = {cols.resolve(n) or n: v for n, v in tol.items()}
+    keys, chosen, schema = cols.key, cols.compared, cols.schema
+    names = cols.names()
+    lside.relation = _sql.select_columns(lside.relation, [cols.left[n] for n in names], names)
+    rside.relation = _sql.select_columns(rside.relation, [cols.right[n] for n in names], names)
 
     if _same_connection(lside, rside):
         conn, lrel, rrel = lside.conn, lside.relation, rside.relation
         label = conn.dialect
     else:
-        conn, lrel, rrel = _localize(lside, rside, [*keys, *chosen], batch_size, queries)
+        conn, lrel, rrel = _localize(lside, rside, names, batch_size, queries)
         label = f"{lside.conn.dialect} vs {rside.conn.dialect} (local duckdb)"
 
     def run(query: exp.Expr) -> list[tuple[Any, ...]]:
@@ -164,7 +201,7 @@ def diff_tables(
     left_keys = KeyQuality(*(int(v) for v in run(_sql.key_quality(lrel, keys))[0]))
     right_keys = KeyQuality(*(int(v) for v in run(_sql.key_quality(rrel, keys))[0]))
 
-    plan = _sql.JoinPlan(lrel, rrel, keys, chosen, tol)
+    plan = _sql.JoinPlan(lrel, rrel, keys, chosen, tol, conn.full_outer_join)
     only_left, only_right, changed, unchanged, *per_col = (
         int(v or 0) for v in run(plan.summary())[0]
     )

@@ -63,9 +63,36 @@ import polars as pl
 diff_tables(pl.read_parquet("before.parquet"), pl.read_parquet("after.parquet"), key="id")
 ```
 
-Any DB-API connection works. The dialect is detected for DuckDB, sqlite3, psycopg, Snowflake,
-BigQuery, Databricks, Trino, ClickHouse, Oracle and Redshift drivers; pass `dialect="tsql"`
-(or any SQLGlot dialect) for others such as pyodbc.
+## Supported databases
+
+Pass a DB-API connection, a SQLAlchemy `Engine`/`Connection`, or a `SparkSession` as `con`.
+The dialect is detected from the driver; pass `dialect=` (any SQLGlot dialect) to override.
+
+| Database | Tested against a real server in CI | Detected from |
+|---|---|---|
+| PostgreSQL | ✅ 17 | psycopg, psycopg2, pg8000, ADBC, SQLAlchemy |
+| MySQL | ✅ 8.4 | PyMySQL, mysqlclient, mysql-connector, SQLAlchemy |
+| MariaDB | ✅ 11 | mariadb, PyMySQL, SQLAlchemy |
+| SQL Server / Azure SQL | ✅ 2022 | pymssql, mssql-python, pyodbc, SQLAlchemy |
+| Oracle | ✅ 23ai Free | python-oracledb, cx_Oracle, SQLAlchemy |
+| ClickHouse | ✅ latest | clickhouse-connect, clickhouse-driver |
+| Trino / Presto | ✅ latest | trino, presto-python-client |
+| Apache Spark | ✅ 4.x local | `SparkSession` (classic or Spark Connect) |
+| DuckDB | ✅ | duckdb |
+| SQLite | ✅ | sqlite3, ADBC |
+| Snowflake | SQL checked, no server | snowflake-connector-python, ADBC |
+| BigQuery | SQL checked, no server | google-cloud-bigquery DB-API, ADBC |
+| Databricks | SQL checked, no server | databricks-sql-connector |
+| Redshift | SQL checked, no server | redshift_connector |
+| Athena, Hive, Teradata, Exasol | SQL checked, no server | pyathena, pyhive, teradatasql, pyexasol |
+
+Notes:
+
+- MySQL and MariaDB have no `FULL OUTER JOIN`; tidydiff rewrites it as two `LEFT JOIN`s.
+- Oracle and Snowflake upper-case unquoted names. Columns are matched case-insensitively, and
+  results use the left side's spelling.
+- On ClickHouse, unmatched rows are detected without relying on `join_use_nulls`.
+- `pyodbc` connections are identified from the driver's DBMS name.
 
 ## Across databases
 
@@ -122,8 +149,18 @@ NULLs compare equal to NULLs.
 
 ## Requirements
 
-Python 3.11+. The database must support `FULL OUTER JOIN` (SQLite 3.39+; MySQL is not
-supported yet).
+Python 3.11+.
+
+## Development
+
+```bash
+uv sync --all-extras
+uv run pytest                       # unit tests, DuckDB and SQLite
+docker compose up -d                # Postgres, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, Trino
+uv sync --all-extras --group integration
+TIDYDIFF_INTEGRATION=1 uv run python -m tests.integration.wait
+TIDYDIFF_INTEGRATION=1 uv run pytest tests/integration
+```
 
 ## License
 

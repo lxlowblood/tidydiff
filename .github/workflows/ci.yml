@@ -41,3 +41,48 @@ jobs:
         with:
           python-version: "3.11"
       - run: uv run --isolated --resolution lowest-direct --all-extras pytest
+
+  integration:
+    runs-on: ubuntu-latest
+    env:
+      TIDYDIFF_INTEGRATION: "1"
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: tidydiff }
+        ports: ["5432:5432"]
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: tidydiff, MYSQL_DATABASE: tidydiff }
+        ports: ["3306:3306"]
+      mariadb:
+        image: mariadb:11
+        env: { MARIADB_ROOT_PASSWORD: tidydiff, MARIADB_DATABASE: tidydiff }
+        ports: ["3307:3306"]
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env: { ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Tidydiff#2026" }
+        ports: ["1433:1433"]
+      oracle:
+        image: gvenzl/oracle-free:23-slim
+        env: { ORACLE_PASSWORD: tidydiff, APP_USER: tidydiff, APP_USER_PASSWORD: tidydiff }
+        ports: ["1521:1521"]
+      clickhouse:
+        image: clickhouse/clickhouse-server:latest
+        env: { CLICKHOUSE_PASSWORD: tidydiff, CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1" }
+        ports: ["8123:8123"]
+      trino:
+        image: trinodb/trino:latest
+        ports: ["8080:8080"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+      - run: uv sync --all-extras --group integration
+      - run: uv run python -m tests.integration.wait
+      - run: uv run pytest tests/integration -v
