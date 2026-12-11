@@ -2,6 +2,8 @@
 
 Compare two SQL tables, queries or dataframes row by row, **inside the database**.
 
+📖 Documentation: https://lxlowblood.github.io/tidydiff/
+
 tidydiff writes the diff once as SQL with [SQLGlot](https://github.com/tobymao/sqlglot) and
 transpiles it to your dialect (DuckDB, Postgres, Snowflake, BigQuery, SQL Server, Oracle,
 Databricks, Trino, Redshift, SQLite and more). Only counts and a few sample rows come back to

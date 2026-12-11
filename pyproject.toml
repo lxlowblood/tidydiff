@@ -42,6 +42,10 @@ dev = [
     "ruff>=0.17.7",
     "sqlalchemy>=2.1.10",
 ]
+docs = [
+    "mkdocstrings-python>=2.0.11",
+    "zensical>=0.1.6",
+]
 integration = [
     "clickhouse-connect>=1.14.0",
     "oracledb>=26.2.0",
